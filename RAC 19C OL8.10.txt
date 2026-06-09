@@ -1,0 +1,537 @@
+Install RAC 19.26.0.0:
+================================
+Oracle RAC 19c on Oracle Linux 8.10 (64-bit)
+Kernal Red Hat 4.18 for support asmlib 3.0
+
+1- rename Hostname
+--------------------
+hostnamectl set-hostname racdb1
+hostnamectl set-hostname racdb2
+
+2- Configure IPs
+-----------------
+nmtui
+
+=OR=
+
+nmcli connection show
+nmcli connection add con-name ens192 ifname ens192 type ethernet autoconnect yes ipv4.method manual ipv4.addresses 10.100.99.70/8
+nmcli connection add con-name ens224 ifname ens224 type ethernet autoconnect yes ipv4.method manual ipv4.addresses 192.168.99.70/24
+- nmcli connection down ens192
+- nmcli connection up ens192
+- nmcli connection down ens224
+- nmcli connection up ens224
+OR systemctl restart network
+nmcli connection show
+ifconfig
+
+3- Update OS
+---------------
+dnf update -y
+reboot
+
+4- Change Kernel to rhel for supporting asmlib 3.0
+--------------------------
+grubby --info=ALL | grep title
+grub2-set-default 2
+reboot
+uname -a
+
+5- Additional Setup
+---------------------
+
+vi /etc/hosts
+
+10.100.99.70    racdb1
+10.100.99.71    racdb2
+
+10.100.99.72    racdb1-vip
+10.100.99.73    racdb2-vip
+
+192.168.99.70   racdb1-priv
+192.168.99.71   racdb2-priv
+
+10.100.99.74    racdb-scan
+10.100.99.75    racdb-scan
+10.100.99.76    racdb-scan
+
+
+vi /etc/selinux/config
+SELINUX=permissive
+
+systemctl stop firewalld
+systemctl disable firewalld
+
+mkdir -p /u01/app/19.0.0/grid
+mkdir -p /u01/app/grid
+mkdir -p /u01/app/oracle/product/19.0.0/dbhome_1
+chown -R grid:oinstall /u01
+chown -R oracle:oinstall /u01/app/oracle
+chmod -R 775 /u01/
+
+
+## Disable avahi-daemon (like by ramadan in IDA)
+
+systemctl status avahi-daemon.service
+systemctl stop avahi-daemon.service
+systemctl disable  avahi-daemon.service
+systemctl stop avahi-daemon.socket
+systemctl disable  avahi-daemon.socket
+systemctl status   avahi-daemon
+
+mv /etc/chrony.conf /etc/chrony.conf_bkp
+mv /etc/sysconfig/chronyd /etc/sysconfig/chronyd_bkp
+
+## vim /etc/ssh/sshd_config
+Adding	LoginGraceTime 0
+
+systemctl restart sshd
+
+
+## Date
+yum install -y tzdata.noarch tzdata-java.noarch
+date
+timedatectl set-time '2025-7-30 13:14:20'
+
+## free RAM
+free -mh
+
+echo 3 >/proc/sys/vm/drop_caches
+
+
+6- Adding to .bash_profile
+-----------------------------
+su - oracle
+
+vi .bash_profile
+
+ORACLE_BASE=/u01/app/oracle; export ORACLE_BASE
+ORACLE_HOME=$ORACLE_BASE/product/19.0.0/dbhome_1; export ORACLE_HOME
+ORACLE_UNQNAME=racdb;    export ORACLE_UNQNAME
+ORACLE_SID=racdb1;       export ORACLE_SID
+#NLS_DATE_FORMAT="DD-MON-YYYY HH24:MI:SS"; export NLS_DATE_FORMAT
+TNS_ADMIN=$ORACLE_HOME/network/admin; export TNS_ADMIN
+PATH=/usr/sbin:$PATH; export PATH
+PATH=$ORACLE_HOME/bin:$PATH; export PATH
+PATH=$GRID_HOME/bin:$PATH; export PATH
+LD_LIBRARY_PATH=$ORACLE_HOME/lib:/lib:/usr/lib; export LD_LIBRARY_PATH
+CLASSPATH=$ORACLE_HOME/JRE:$ORACLE_HOME/jlib:$ORACLE_HOME/rdbms/jlib; export CLASSPATH
+export TEMP=/tmp
+export TMPDIR=/tmp
+umask 022
+EDITOR=vi
+export EDITOR
+
+######################
+
+su - grid
+
+vi .bash_profile
+
+ORACLE_BASE=/u01/app/grid; export ORACLE_BASE
+ORACLE_HOME=/u01/app/19.0.0/grid; export ORACLE_HOME
+ORACLE_SID=+ASM1;       export ORACLE_SID
+PATH=/usr/sbin:$PATH; export PATH
+PATH=$ORACLE_HOME/bin:$PATH; export PATH
+PATH=$GRID_HOME/bin:$PATH; export PATH
+LD_LIBRARY_PATH=$ORACLE_HOME/lib:/lib:/usr/lib; export LD_LIBRARY_PATH
+CLASSPATH=$ORACLE_HOME/JRE:$ORACLE_HOME/jlib:$ORACLE_HOME/rdbms/jlib; export CLASSPATH
+
+7- for Installation ASM Packages
+----------------------------------
+
+## for ASM-Support we need to Enable Add-ons repo
+
+vi /etc/yum.repos.d/oracle-linux-ol8.repo
+
+-- Usefull Command
+yum --showduplicates list oracleasm-support
+yum search oracleasm
+rpm -qa | grep libvirt
+yum list installed | grep libvirt
+dnf check-upgrade libvirt
+dnf check-update  libvirt
+--
+
+dnf install oracleasm-support-3.0.0-7.el8
+
+## Download Oracle ASMLib 3.0 from https://www.oracle.com/linux/downloads/linux-asmlib-v8-downloads.html
+
+yum localinstall oracleasmlib-3.0.0-13.el8.x86_64.rpm
+
+yum install kmod-redhat-oracleasm
+
+
+8- for Prerequisites There are Manual Setup & Automatic Setup
+----------------------------------------------------------------
+
+###@ For the first method (Manual Setup)
+
+dnf install -y bc
+dnf install -y binutils
+dnf install -y elfutils-libelf
+dnf install -y elfutils-libelf-devel
+dnf install -y fontconfig-devel
+dnf install -y glibc
+dnf install -y glibc-devel
+dnf install -y ksh
+dnf install -y libaio
+dnf install -y libaio-devel
+dnf install -y libXrender
+dnf install -y libXrender-devel
+dnf install -y libX11
+dnf install -y libXau
+dnf install -y libXi
+dnf install -y libXtst
+dnf install -y libgcc
+dnf install -y libnsl
+dnf install -y librdmacm
+dnf install -y libstdc++
+dnf install -y libstdc++-devel
+dnf install -y libxcb
+dnf install -y libibverbs
+dnf install -y make
+dnf install -y policycoreutils
+dnf install -y policycoreutils-python-utils
+dnf install -y smartmontools
+dnf install -y sysstat
+dnf install -y motif-devel
+dnf install -y unixODBC unixODBC-devel unixODBC.i686 unixODBC-devel.i686
+#dnf install -y compat-libcap1
+dnf install -y compat-libstdc++-33
+#dnf install -y dtrace-modules
+#dnf install -y dtrace-modules-headers
+#dnf install -y dtrace-modules-provider-headers
+#dnf install -y dtrace-utils
+#dnf install -y libdtrace-ctf-devel
+dnf install -y librdmacm-devel
+dnf install -y net-tools # Clusterware
+dnf install -y nfs-utils # ACFS
+dnf install -y python # ACFS
+dnf install -y python-configshell # ACFS
+dnf install -y python-rtslib # ACFS
+dnf install -y python-six # ACFS
+dnf install -y targetcli # ACFS
+dnf install -y lm_sensors-libs
+# Added by me.
+dnf install -y gcc
+dnf install -y unixODBC
+# New for OL8
+dnf install -y libnsl
+dnf install -y libnsl.i686
+dnf install -y libnsl2
+dnf install -y libnsl2.i686
+#added by ramadan
+dnf install libgcc.i686 -y
+dnf install libstdc++.i686 -y
+dnf install -y gcc-c++
+
+
+
+## Groups Creation
+
+groupadd -g 54321 oinstall
+groupadd -g 54322 dba
+groupadd -g 54323 oper 
+groupadd -g 54324 backupdba
+groupadd -g 54325 dgdba
+groupadd -g 54326 kmdba
+groupadd -g 54327 asmdba
+groupadd -g 54328 asmoper
+groupadd -g 54329 asmadmin
+groupadd -g 54330 racdba
+
+
+## users Creation
+
+useradd -u 54321 -g oinstall -G dba,oper,backupdba,dgdba,kmdba,asmdba,racdba oracle
+passwd oracle
+
+useradd -u 54331 -g oinstall -G dba,asmdba,asmoper,asmadmin,racdba grid
+passwd grid
+
+
+## Limits:
+
+vi /etc/security/limits.conf
+
+oracle soft nproc 2047
+oracle hard nproc 16384
+oracle soft nofile 1024
+oracle hard nofile 65536
+oracle soft stack 10240
+oracle hard stack 32768
+oracle  hard  memlock  unlimited
+oracle  soft  memlock  unlimited
+grid soft nproc 2047
+grid hard nproc 16384
+grid soft nofile 1024
+grid hard nofile 65536
+grid soft stack 10240
+grid hard stack 32768
+grid  hard  memlock  unlimited
+grid  soft  memlock  unlimited
+
+-----------------------------------
+
+
+oracle   soft   nofile    1024
+grid     soft   nofile    1024
+ 
+oracle   hard   nofile    65536
+grid     hard   nofile    65536
+ 
+oracle   soft   nproc    16384
+grid     soft   nproc    16384
+ 
+oracle   hard   nproc    16384
+grid     hard   nproc    16384
+ 
+ 
+oracle   soft   stack    10240
+grid     soft   stack    10240
+ 
+oracle   hard   stack    32768
+grid     hard   stack    32768
+ 
+oracle   hard   memlock 134217728
+grid     hard   memlock 134217728
+ 
+oracle   soft   memlock 134217728
+grid     soft   memlock 134217728
+ 
+oracle   soft   data    unlimited
+grid     soft   data    unlimited
+ 
+oracle   hard   data    unlimited
+grid     hard   data    unlimited
+
+
+
+## Kernel Parameters:
+
+vi /etc/sysctl.conf
+
+vm.swappiness = 1
+vm.dirty_background_ratio = 3
+vm.dirty_ratio = 80
+vm.dirty_expire_centisecs = 500
+vm.dirty_writeback_centisecs = 100
+kernel.shmmax = 4398046511104		##  Half the size of physical memory in bytes.
+kernel.shmall = 1073741824		## 40 percent of the size of physical memory in pages.
+kernel.shmmni = 4096
+kernel.sem = 250 32000 100 128
+net.ipv4.ip_local_port_range = 9000 65500
+net.core.rmem_default = 262144
+net.core.rmem_max = 4194304
+net.core.wmem_default = 262144
+net.core.wmem_max = 1048576
+fs.aio-max-nr = 1048576
+fs.file-max = 6815744
+kernel.panic_on_oops = 1
+
+
+###@ For the second method (Automatic Setup)
+
+
+dnf install -y oracle-database-preinstall-19c
+
+## Create the new groups and users
+
+groupadd -g 54327 asmdba
+groupadd -g 54328 asmoper
+groupadd -g 54329 asmadmin
+
+usermod -u 54321 -g oinstall -G dba,oper,backupdba,dgdba,kmdba,asmdba,racdba oracle
+passwd oracle
+
+useradd -u 54331 -g oinstall -G dba,asmdba,asmoper,asmadmin,racdba grid
+passwd grid
+
+
+
+9- Configure multipath_UIID
+-----------------------------
+mpathconf --enable
+systemctl enable --now multipathd
+systemctl status multipathd.service
+
+## OCR
+/usr/lib/udev/scsi_id -g -u -d /dev/sdb
+36000c29928c2e347e44bbeba0e3faf79
+## DATA
+/usr/lib/udev/scsi_id -g -u -d /dev/sdc
+36000c29ce614c61c735db5f59823b06b
+## FRA
+/usr/lib/udev/scsi_id -g -u -d /dev/sdd
+36000c29e881ce107c4928801f30780c3
+
+vi /etc/multipath/wwids
+
+/36000c29928c2e347e44bbeba0e3faf79/
+/36000c29ce614c61c735db5f59823b06b/
+/36000c29e881ce107c4928801f30780c3/
+
+
+vi /etc/multipath.conf
+
+multipaths {
+	multipath {
+		wwid 36000c29928c2e347e44bbeba0e3faf79
+		alias ocr1
+		path_selector "round-robin 0"
+	}
+	multipath {
+		wwid 36000c29ce614c61c735db5f59823b06b
+		alias data1
+		path_selector "round-robin 0"
+	}
+	multipath {
+		wwid 36000c29e881ce107c4928801f30780c3
+		alias fra1
+		path_selector "round-robin 0"
+	}
+}
+
+systemctl restart multipathd.service
+
+lsblk
+
+
+10- Automatic Storage Management (ASM)
+---------------------------------------
+
+oracleasm configure -i	### on 2 nodes (user_owner:grid and group_owner:oinstall)
+oracleasm init	### on 2 nodes
+oracleasm scandisks
+oracleasm listdisks
+oracleasm status
+ls -l /dev/oracleasm/disks
+oracleasm createdisk ocr1 /dev/mapper/ocr1	(on only 1 node) 		(Optional if partioned - oracleasm createdisk OCR1 /dev/mapper/ocr1p1)
+oracleasm createdisk data1 /dev/mapper/data1	(on only 1 node)
+oracleasm createdisk fra1 /dev/mapper/fra1	(on only 1 node)
+oracleasm scandisks	### on 2 nodes
+oracleasm listdisks	### on 2 nodes
+ls -l /dev/oracleasm/disks
+oracleasm status
+
+
+11- Configure Ssh-key 
+------------------------
+
+## Ssh-key from grid and oracle (node1)
+
+su - grid
+ssh-keygen -t rsa
+ssh-copy-id -i ~/.ssh/id_rsa.pub racdb2
+ssh-copy-id -i ~/.ssh/id_rsa.pub racdb1
+su - oracle
+ssh-keygen -t rsa
+ssh-copy-id -i ~/.ssh/id_rsa.pub racdb2
+ssh-copy-id -i ~/.ssh/id_rsa.pub racdb1
+
+## Ssh-key from grid and oracle (node2)
+
+su - grid
+ssh-keygen -t rsa
+ssh-copy-id -i ~/.ssh/id_rsa.pub racdb1
+ssh-copy-id -i ~/.ssh/id_rsa.pub racdb2
+su - oracle
+ssh-keygen -t rsa
+ssh-copy-id -i ~/.ssh/id_rsa.pub racdb1
+ssh-copy-id -i ~/.ssh/id_rsa.pub racdb2
+
+
+12- If we need to resize /dev/shm (Optional) 
+---------------------------------------------
+
+df -h
+umount /dev/shm
+fuser -km /dev/shm
+umount /dev/shm
+vi /etc/fstab
+#############################
+tmpfs                   /dev/shm                tmpfs   defaults,size=10G        0 0
+#############################
+mount /dev/shm
+df -h
+
+
+13- Installing oracle Grid Infrastructure 19.26.0.0: (login as Grid user)
+==========================================================================
+su - grid
+unzip -q /media/sources/V982068-01-GI.zip -d /u01/app/19.0.0/grid/
+unzip -q /media/sources/p37257886_190000_Linux-x86-64-GI.zip -d /home/grid/
+unzip -q /media/sources/p37102264_190000_Linux-x86-64-OJVM.zip -d /home/grid/
+
+rm -rf OPatch/
+unzip -q /media/sources/p6880880_190000_Linux-x86-64-opatch.zip -d /u01/app/19.0.0/grid/
+
+-- (Optional) Before Installing
+su - grid
+cd /u01/app/19.0.0/grid/
+./runcluvfy.sh stage -pre crsinst -n node1,node2 -method root -fixup -verbose
+--
+
+./gridSetup.sh -applyRU /home/grid/37257886/ -applyOneOffs /home/grid/37102264/
+
+Change Disk Discovery Path = /dev/oracleasm/disks/*
+
+-- If you face a Bug of SSh (Only sometimes)
+
+cp /usr/bin/scp /usr/bin/scp.bkp
+mv /usr/bin/scp /usr/bin/scp.orig
+vi  /usr/bin/scp
+/usr/bin/scp.orig -T $*
+
+chmod 755 /usr/bin/scp
+mv /usr/bin/scp.orig /usr/bin/scp
+
+
+-- (Optional) After Installing
+
+./runcluvfy.sh stage -post crsinst -n node1,node2 -method root -fixup -verbose
+
+
+## Check after Installing oracle Grid Infrastructure
+
+crsctl check has
+crsctl check cluster -all
+crsctl stat res -t -init
+crsctl stat res -t
+
+
+14- Install and Configure Oracle 19c Software 19.26.0.0: (login as Oracle user)
+================================================================================
+su - oracle
+
+unzip -q /media/sources/V982063-01-DB.zip -d /u01/app/oracle/product/19.0.0/dbhome_1/
+unzip -q /media/sources/p37260974_190000_Linux-x86-64-DB.zip -d /home/oracle/
+unzip -q /media/sources/p37102264_190000_Linux-x86-64-OJVM.zip -d /home/oracle/
+
+rm -rf OPatch/
+unzip -q /media/sources/p6880880_190000_Linux-x86-64-opatch.zip -d /u01/app/oracle/product/19.0.0/dbhome_1/
+
+cd /u01/app/oracle/product/19.0.0/dbhome_1/
+
+
+export CV_ASSUME_DISTID=OEL8
+
+./runInstaller -applyRU /home/oracle/37260974/ -applyOneOffs /home/oracle/37102264/
+
+
+15- Run asmca to create ASM Disk Groups:
+------------------------------------------
+su - grid
+asmca
+Create DATA Disk Group & Create FRA Disk Group
+
+
+16- Create a RAC Database
+-----------------------------
+su - oracle
+export CV_ASSUME_DISTID=OEL8
+dbca
+
+
+srvctl status database -d racdb
